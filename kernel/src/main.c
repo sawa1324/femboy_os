@@ -74,6 +74,7 @@ void kmain(void) {
             input[length] = '\0';
             console_putchar('\n');
 
+            shell_history_add(input);
             shell_handle_line(input);
 
             length = 0;
