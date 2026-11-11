@@ -45,7 +45,9 @@ iso: kernel
 
 run: iso
 	$(QEMU) -M $(QEMU_MACHINE) -m $(QEMU_MEMORY) \
-		-cdrom "$(ISO)" -boot d
+		-cdrom "$(ISO)" -boot d \
+                -debugcon file:debug.log \
+                -global isa-debugcon.iobase=0xe9
 
 clean:
 	$(MAKE) -C kernel clean
