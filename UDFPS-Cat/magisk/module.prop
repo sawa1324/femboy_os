@@ -1,0 +1,6 @@
+id=udfps_cat
+name=UDFPS Cat — Transsion UDFPS
+version=0.1.0
+versionCode=1
+author=UDFPS Cat
+description=Custom lockscreen fingerprint artwork through LSPosed. Requires System UI scope.
