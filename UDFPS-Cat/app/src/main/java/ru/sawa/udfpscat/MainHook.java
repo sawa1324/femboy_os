@@ -1,7 +1,11 @@
 package ru.sawa.udfpscat;
 
+import android.content.Context;
 import android.content.res.Resources;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -11,100 +15,101 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public final class MainHook implements IXposedHookLoadPackage {
     private static final String SYSTEM_UI = "com.android.systemui";
-    private static final String LOTTIE = "com.airbnb.lottie.LottieAnimationView";
-    private static final String WRAPPER = "com.android.systemui.keyguard.ui.view.UdfpsLottieViewWrapper";
-    private static final String RESOURCE = "udfps_lockscreen_fp";
     private static final String TAG = "[UDFPS Cat] ";
 
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         if (!SYSTEM_UI.equals(lp.packageName)) return;
+        hookLottie(lp.classLoader);
+        hookInflater();
+        hookImageViews();
+        XposedBridge.log(TAG + "v0.4 diagnostic hooks active in SystemUI");
+    }
+
+    private static boolean relevant(String value) {
+        if (value == null) return false;
+        String s = value.toLowerCase();
+        return s.contains("udfps") || s.contains("fingerprint") || s.contains("biometric");
+    }
+
+    private static String resourceName(Resources r, int id) {
         try {
-            Class<?> lottie = XposedHelpers.findClass(LOTTIE, lp.classLoader);
-            int animation = XposedBridge.hookAllMethods(lottie, "setAnimation", new AnimationHook()).size();
-            int composition = XposedBridge.hookAllMethods(lottie, "setComposition", new TraceHook("setComposition")).size();
-            int json = XposedBridge.hookAllMethods(lottie, "setAnimationFromJson", new TraceHook("setAnimationFromJson")).size();
-            int attached = XposedBridge.hookAllMethods(lottie, "onAttachedToWindow", new TraceHook("onAttachedToWindow")).size();
-            XposedBridge.hookAllMethods(lottie, "addValueCallback", new FilterHook(lp.classLoader));
-            XposedBridge.log(TAG + "diagnostic hooks registered: setAnimation=" + animation
-                + ", setComposition=" + composition + ", setAnimationFromJson=" + json
-                + ", onAttachedToWindow=" + attached);
-        } catch (Throwable t) {
-            XposedBridge.log(TAG + "hook registration failed: " + t);
+            return r.getResourceTypeName(id) + "/" + r.getResourceEntryName(id);
+        } catch (Throwable ignored) {
+            return "0x" + Integer.toHexString(id);
         }
+    }
+
+    private static void hookLottie(ClassLoader loader) {
         try {
-            Class<?> wrapper = XposedHelpers.findClass(WRAPPER, lp.classLoader);
-            int constructors = XposedBridge.hookAllConstructors(wrapper, new XC_MethodHook() {
-                @Override protected void afterHookedMethod(MethodHookParam p) {
-                    XposedBridge.log(TAG + "UDFPS wrapper constructed: " + p.thisObject.getClass().getName());
+            Class<?> lottie = XposedHelpers.findClass("com.airbnb.lottie.LottieAnimationView", loader);
+            int count = XposedBridge.hookAllMethods(lottie, "setAnimation", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    if (!(p.thisObject instanceof View) || p.args == null) return;
+                    View v = (View) p.thisObject;
+                    for (Object arg : p.args) {
+                        if (arg instanceof Integer) {
+                            String name = resourceName(v.getResources(), (Integer) arg);
+                            if (relevant(name)) XposedBridge.log(TAG + "LOTTIE RESOURCE " + name + " view=" + v.getClass().getName());
+                        }
+                    }
+                    if (relevant(v.getClass().getName())) {
+                        XposedBridge.log(TAG + "LOTTIE setAnimation view=" + v.getClass().getName()
+                            + " args=" + java.util.Arrays.toString(p.args));
+                    }
                 }
             }).size();
-            XposedBridge.log(TAG + "wrapper constructor hooks=" + constructors);
+            XposedBridge.log(TAG + "Lottie setAnimation overloads hooked=" + count);
         } catch (Throwable t) {
-            XposedBridge.log(TAG + "wrapper class unavailable: " + t);
+            XposedBridge.log(TAG + "Lottie hook unavailable: " + t);
         }
     }
 
-    private static boolean target(Object object) {
-        for (Class<?> c = object == null ? null : object.getClass(); c != null; c = c.getSuperclass()) {
-            String name = c.getName();
-            if (WRAPPER.equals(name) || name.toLowerCase().contains("udfps") || name.toLowerCase().contains("fingerprint")) return true;
-        }
-        return false;
-    }
-
-    private static final class TraceHook extends XC_MethodHook {
-        private final String method;
-        TraceHook(String method) { this.method = method; }
-        @Override protected void beforeHookedMethod(MethodHookParam p) {
-            if (target(p.thisObject)) XposedBridge.log(TAG + method + " hit on " + p.thisObject.getClass().getName());
-        }
-    }
-
-    private static final class AnimationHook extends XC_MethodHook {
-        @Override protected void beforeHookedMethod(MethodHookParam p) {
-            if (!(p.thisObject instanceof View) || p.args == null || !target(p.thisObject)) return;
-            View v = (View) p.thisObject;
-            XposedBridge.log(TAG + "setAnimation hit: class=" + v.getClass().getName()
-                + " method=" + p.method + " args=" + java.util.Arrays.toString(p.args));
-            try {
-                int id = -1;
-                for (Object arg : p.args) if (arg instanceof Integer) {
-                    int candidate = (Integer) arg;
-                    try {
-                        String name = v.getResources().getResourceEntryName(candidate);
-                        String type = v.getResources().getResourceTypeName(candidate);
-                        XposedBridge.log(TAG + "resource argument: " + type + "/" + name);
-                        if (RESOURCE.equals(name) && "raw".equals(type)) id = candidate;
-                    } catch (Resources.NotFoundException ignored) { }
+    private static void hookInflater() {
+        try {
+            int count = XposedBridge.hookAllMethods(LayoutInflater.class, "inflate", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (p.args == null || p.args.length == 0 || !(p.args[0] instanceof Integer)) return;
+                    LayoutInflater inflater = (LayoutInflater) p.thisObject;
+                    int id = (Integer) p.args[0];
+                    String name = resourceName(inflater.getContext().getResources(), id);
+                    if (!relevant(name)) return;
+                    Object result = p.getResult();
+                    XposedBridge.log(TAG + "INFLATED LAYOUT " + name + " result="
+                        + (result == null ? "null" : result.getClass().getName()));
+                    if (result instanceof View) dumpTree((View) result, 0, new int[]{0});
                 }
-                if (id == -1) return;
-                String json = GeneratedLottie.json(v.getContext());
-                XposedHelpers.callMethod(v, "setAnimationFromJson", json, "udfps_cat_custom");
-                p.setResult(null);
-                XposedBridge.log(TAG + "SUCCESS: custom lockscreen fingerprint image loaded");
-            } catch (Throwable t) {
-                XposedBridge.log(TAG + "replace failed; stock icon retained: " + t);
-            }
+            }).size();
+            XposedBridge.log(TAG + "LayoutInflater.inflate overloads hooked=" + count);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "LayoutInflater hook failed: " + t);
         }
     }
 
-    private static final class FilterHook extends XC_MethodHook {
-        private final ClassLoader loader;
-        private Object colorFilter;
-        private boolean resolved;
-        FilterHook(ClassLoader loader) { this.loader = loader; }
-        @Override protected void beforeHookedMethod(MethodHookParam p) {
-            if (!target(p.thisObject) || p.args == null || p.args.length < 2) return;
-            try {
-                if (!resolved) {
-                    Class<?> property = XposedHelpers.findClass("com.airbnb.lottie.LottieProperty", loader);
-                    colorFilter = XposedHelpers.getStaticObjectField(property, "COLOR_FILTER");
-                    resolved = true;
+    private static void dumpTree(View view, int depth, int[] count) {
+        if (view == null || depth > 7 || count[0] >= 100) return;
+        count[0]++;
+        XposedBridge.log(TAG + "VIEW " + view.getClass().getName());
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) dumpTree(group.getChildAt(i), depth + 1, count);
+        }
+    }
+
+    private static void hookImageViews() {
+        try {
+            int count = XposedBridge.hookAllMethods(ImageView.class, "setImageResource", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    if (p.args == null || p.args.length == 0 || !(p.args[0] instanceof Integer)) return;
+                    ImageView view = (ImageView) p.thisObject;
+                    String name = resourceName(view.getResources(), (Integer) p.args[0]);
+                    if (relevant(name) || relevant(view.getClass().getName())) {
+                        XposedBridge.log(TAG + "IMAGE RESOURCE " + name + " view=" + view.getClass().getName());
+                    }
                 }
-                if (p.args[1] == colorFilter) p.setResult(null);
-            } catch (Throwable t) {
-                XposedBridge.log(TAG + "color filter bypass skipped: " + t);
-            }
+            }).size();
+            XposedBridge.log(TAG + "ImageView.setImageResource overloads hooked=" + count);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "ImageView hook failed: " + t);
         }
     }
 }
