@@ -1,0 +1,2 @@
+UDFPS Cat diagnostic build 0.4.0
+Trace real biometric layouts and fingerprint image resource usage.
