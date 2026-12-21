@@ -1,6 +1,6 @@
 id=udfps_cat
-name=UDFPS Cat — Transsion UDFPS
-version=0.1.0
-versionCode=1
+name=UDFPS Cat — Transsion Glyph Bridge
+version=0.6.0
+versionCode=6
 author=UDFPS Cat
-description=Custom lockscreen fingerprint artwork through LSPosed. Requires System UI scope.
+description=Replaces the Transsion KeyguardTheme U+E930 fingerprint glyph with custom artwork through LSPosed. Requires System UI scope.
