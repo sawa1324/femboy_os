@@ -88,6 +88,8 @@ public final class MainHook implements IXposedHookLoadPackage {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     try {
                         if (!(p.thisObject instanceof TextView)) return;
+                        if (p.args == null || p.args.length == 0 || !(p.args[0] instanceof CharSequence)) return;
+                        if (((CharSequence) p.args[0]).toString().indexOf(FINGERPRINT_GLYPH) < 0) return;
                         TextView view = (TextView) p.thisObject;
                         CharSequence current = view.getText();
                         if (current == null) return;
@@ -155,6 +157,37 @@ public final class MainHook implements IXposedHookLoadPackage {
             this.y = y;
             this.paint = paint;
         }
+    }
+
+    private static boolean isTargetGlyphDraw(Object[] args) {
+        if (args == null || args.length == 0) return false;
+        Object raw = args[0];
+
+        if (args.length > 2 && args[1] instanceof Integer && args[2] instanceof Integer) {
+            int start = (Integer) args[1];
+            int second = (Integer) args[2];
+            if (raw instanceof char[]) {
+                char[] chars = (char[]) raw;
+                return second == 1 && start >= 0 && start < chars.length
+                    && chars[start] == FINGERPRINT_GLYPH.charAt(0);
+            }
+            if (raw instanceof CharSequence) {
+                CharSequence chars = (CharSequence) raw;
+                return second - start == 1 && start >= 0 && second <= chars.length()
+                    && chars.charAt(start) == FINGERPRINT_GLYPH.charAt(0);
+            }
+            return false;
+        }
+
+        if (raw instanceof char[]) {
+            char[] chars = (char[]) raw;
+            return chars.length == 1 && chars[0] == FINGERPRINT_GLYPH.charAt(0);
+        }
+        if (raw instanceof CharSequence) {
+            CharSequence chars = (CharSequence) raw;
+            return chars.length() == 1 && chars.charAt(0) == FINGERPRINT_GLYPH.charAt(0);
+        }
+        return false;
     }
 
     private static DrawTextCall parseDrawText(Object[] args) {
@@ -225,6 +258,7 @@ public final class MainHook implements IXposedHookLoadPackage {
                     XposedBridge.hookMethod(method, new XC_MethodHook() {
                         @Override protected void beforeHookedMethod(MethodHookParam p) {
                             try {
+                                if (!isTargetGlyphDraw(p.args)) return;
                                 DrawTextCall call = parseDrawText(p.args);
                                 if (call == null || !FINGERPRINT_GLYPH.equals(call.text)) return;
 
